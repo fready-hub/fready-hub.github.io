@@ -1,0 +1,61 @@
+# claude-common 표준 Actions 감시(templates/actions-watch.yml, #145) — 저장소당 하나, `.github/workflows/actions-watch.yml` 로 복사한다.
+# 고치는 곳은 셋뿐이다: workflows(이 저장소의 다른 워크플로 이름 전부, 한 줄)·PROJECT·CHANNEL. 나머지가 다르면 drift-check 점검 8 이 잡는다.
+# 새 워크플로를 더하면 workflows 에 이름을 더한다(빠지면 점검 8 이 잡는다). 비밀값 SLACK_BOT_TOKEN 이 필요하다.
+# 취소는 알리되, 더 새 실행에 밀린 것(concurrency)과 시작도 못 한 것은 뺀다. 적용 뒤 `gh workflow run actions-watch.yml` 로 도착을 확인한다.
+name: actions-watch
+on:
+  workflow_run:
+    workflows: ["pages-alert", "site-watch"]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  actions: read
+  checks: read
+jobs:
+  notify:
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["failure", "cancelled", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 슬랙 에러 채널로 보낸다
+        env:
+          PROJECT: "rapa"
+          CHANNEL: "C0C7X9G9L04"
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          NAME: ${{ github.event.workflow_run.name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          URL: ${{ github.event.workflow_run.html_url || format('{0}/{1}/actions', github.server_url, github.repository) }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          [ -n "${SLACK_BOT_TOKEN:-}" ] || { echo "::error::SLACK_BOT_TOKEN 이 없다"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            NAME="actions-watch (시험)"; WORD="시험 알림"
+          else
+            case "$CONCLUSION" in
+              failure) WORD="실패" ;;
+              timed_out) WORD="시간 초과" ;;
+              startup_failure) WORD="시작 실패" ;;
+              *) WORD="취소" ;;
+            esac
+          fi
+          if [ "$WORD" = "취소" ]; then
+            # 사유를 못 읽으면 보낸다 — 조용히 넘어가는 쪽이 더 나쁘다.
+            if IDS=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[].id'); then
+              [ -n "$IDS" ] || { echo "시작 전에 취소됨 — 보내지 않음"; exit 0; }
+              NOTES=""
+              for id in $IDS; do NOTES+=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' || true); NOTES+=$'\n'; done
+              if [[ "$NOTES" == *"exceeded the maximum execution time"* ]]; then WORD="시간 초과"
+              elif [[ "$NOTES" == *"higher priority waiting request"* ]]; then echo "더 새 실행에 밀려 취소됨 — 보내지 않음"; exit 0
+              fi
+            fi
+          fi
+          esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          NOW=$(TZ=Asia/Seoul date +'%Y-%m-%d %H:%M KST')
+          TEXT=$(printf '🚨 *[%s] Actions %s*\n• 무엇: %s %s\n• 언제부터: %s\n• 어디서: <%s|실행 로그> %s\n• 지금 할 일: 로그를 열어 원인을 고친다\n_%s · <https://github.com/%s/actions|Actions>_' \
+            "$PROJECT" "$WORD" "$(esc "$NAME")" "$WORD" "$NOW" "$URL" "$(esc "${BRANCH:-}")" "$NOW" "$REPO")
+          RES=$(jq -n --arg c "$CHANNEL" --arg t "$TEXT" '{channel:$c,text:$t}' | curl -sS -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+            -H 'Content-Type: application/json; charset=utf-8' -d @- https://slack.com/api/chat.postMessage)
+          # HTTP 200 이어도 ok:false 가 온다 — ok 를 본다.
+          echo "$RES" | jq -e '.ok == true' >/dev/null || { echo "::error::슬랙 전송 실패: $(echo "$RES" | jq -r .error)"; exit 1; }
