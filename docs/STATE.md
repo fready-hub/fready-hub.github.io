@@ -16,4 +16,4 @@
 ## 다음 할 일 (원장은 GitHub Issues — `gh api "repos/fready-hub/fready-hub.github.io/issues?state=open"`)
 - #23 자동 진행 접수 실패(종료코드 1, 2026-12-03) — 사람이 로그로 원인 확인(자동 수정 안 함)
 - #25 `.claude/harness.json` 에 `"gate_merge": false` 명시
-- 알림: 시험 발송은 도착 확인(`docs/OPS.md`), 실제 실패 연쇄 발화는 미시험
+- #29 `actions-watch.yml` 병합 뒤 `gh workflow run actions-watch.yml` 도착 확인. 실제 실패 연쇄 발화는 미시험(`docs/OPS.md`)
