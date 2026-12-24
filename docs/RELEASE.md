@@ -1,5 +1,10 @@
 # RELEASE — 배포·검증
 
+## 현재 릴리스
+<!-- auto:release -->
+- 없음
+<!-- /auto:release -->
+
 - 빌드·패키지 없음. `index.html` 한 파일 + `assets/` + `CNAME`·`robots.txt`·`sitemap.xml`. Node·nvm 불필요.
 - `main` 에 push 하면 곧 `rapa.world` 에 배포된다(Pages). 그래서 작업 브랜치에서 확인한 뒤 머지·push 한다.
 - `fready-hub.github.io` 는 `rapa.world` 로 301 리다이렉트된다. 외부에 등록하는 주소는 `rapa.world` 만 쓴다.
